@@ -1,6 +1,6 @@
 # Particles
 
-**Version 1.2.0**
+**Version 1.3.0**
 
 ## What it does
 
@@ -26,5 +26,6 @@ Want particles on something that isn't covered yet? Open an issue on GitHub with
 - **Full density for me** - keep your own character at full density when Particle density is lowered
 - **Effect radius** - only entities within this many tiles of you emit particles
 - **Max live particles** - the total particle budget across all effects
+- **Colour shift** - rotates every particle's colour around the colour wheel in degrees (-180 to 180; 0 = original colours). Saturation, brightness, and opacity are preserved, so effects keep their designed look in a different colour; applies to every effect at once and updates live
 
 ![Particle effects preview](https://i.imgur.com/BwqYvnv.gif)

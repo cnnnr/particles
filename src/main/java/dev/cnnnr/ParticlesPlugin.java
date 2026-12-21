@@ -546,6 +546,7 @@ public class ParticlesPlugin extends Plugin implements ModelViewerFrame.Callback
 		configManager.unsetConfiguration(ParticlesConfig.GROUP, "justMe");
 
 		renderer = new ParticleRenderer(client);
+		renderer.setHueShiftDegrees(config.hueShift());
 		store = new EmitterStore(configManager, gson, developerMode);
 		store.load();
 		store.setChangeListener(this::refreshPanel);
@@ -618,7 +619,19 @@ public class ParticlesPlugin extends Plugin implements ModelViewerFrame.Callback
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
-		if (!ParticlesConfig.GROUP.equals(event.getGroup()) || navButton == null)
+		if (!ParticlesConfig.GROUP.equals(event.getGroup()))
+		{
+			return;
+		}
+		if ("hueShift".equals(event.getKey()) && renderer != null)
+		{
+			// Styles are baked from the shift, so pushing the new value and
+			// dropping the cached revision forces a rebuild (and emitter
+			// re-resolve) on the next client tick
+			renderer.setHueShiftDegrees(config.hueShift());
+			stylesRevision = -1;
+		}
+		if (navButton == null)
 		{
 			return;
 		}
