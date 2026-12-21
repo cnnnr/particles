@@ -180,4 +180,40 @@ public class EmitterStoreTest
 		assertEquals("foldered child ignores the user's toggle", bundleEnabled,
 			all.get(folderedKey).isEnabled());
 	}
+
+	// --- Colour overrides --------------------------------------------------
+
+	@Test
+	public void shippedUserColourOverrideAppliesOverBundleColour()
+	{
+		String bundledKey = firstBundledKey();
+		int bundledAlpha = (store(false).mergeWithBundle(null).get(bundledKey).getColor() >>> 24) & 0xFF;
+		EmitterStore.Snapshot snap = store(false).mergeAll(null, null,
+			"{\"" + bundledKey + "\": -16711936}");
+		int color = snap.profiles.get(bundledKey).getColor();
+		assertEquals("override RGB wins over the bundle colour", 0x00FF00, color & 0x00FFFFFF);
+		assertEquals("preset alpha is preserved", bundledAlpha, (color >>> 24) & 0xFF);
+	}
+
+	@Test
+	public void colourOverridePreservesFadeRelationship()
+	{
+		EmitterProfile profile = new EmitterProfile("test");
+		profile.setColor(0xFFFF981F);
+		profile.setColorFade(true);
+		profile.setColorEnd(0xFF8B0000);
+		EmitterStore.applyColorOverride(profile, 0xFF00FF00);
+		assertEquals("start colour becomes the override", 0xFF00FF00, profile.getColor());
+		int delta = ColorShift.hueDegrees(0xFF00FF00) - ColorShift.hueDegrees(0xFFFF981F);
+		assertEquals("end colour rotates by the same hue delta",
+			ColorShift.shiftHue(0xFF8B0000, delta), profile.getColorEnd());
+	}
+
+	@Test
+	public void colourOverrideForUnknownKeyIsIgnored()
+	{
+		EmitterStore.Snapshot snap = store(false).mergeAll(null, null, "{\"nope\": -65536}");
+		assertFalse("unknown override keys create no profiles", snap.profiles.containsKey("nope"));
+		assertTrue("bundle still loads", snap.profiles.size() > 10);
+	}
 }

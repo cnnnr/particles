@@ -167,10 +167,6 @@ class ParticleRenderer
 	private ModelData sourceMesh;
 	private int templateVertexCount;
 	private int templateFaceCount;
-	/**
-	 * Global colour shift in degrees; applied in {@link #buildStyle}.
-	 */
-	private int hueShiftDegrees;
 
 	/**
 	 * Diagnostics.
@@ -184,15 +180,6 @@ class ParticleRenderer
 	ParticleRenderer(Client client)
 	{
 		this.client = client;
-	}
-
-	/**
-	 * Global colour shift in degrees, applied to every profile's start and
-	 * end colour when styles are (re)built. 0 = original colours.
-	 */
-	void setHueShiftDegrees(int hueShiftDegrees)
-	{
-		this.hueShiftDegrees = hueShiftDegrees;
 	}
 
 	boolean isReady()
@@ -269,11 +256,8 @@ class ParticleRenderer
 
 	private ParticleStyle buildStyle(EmitterProfile profile)
 	{
-		// Global colour shift: rotate the hue of both ends of any
-		// colour-over-life gradient, preserving saturation, brightness,
-		// and alpha. 0 leaves the preset colours untouched.
-		int startArgb = ColorShift.shiftHue(profile.getColor(), hueShiftDegrees);
-		int endArgb = ColorShift.shiftHue(profile.getColorEnd(), hueShiftDegrees);
+		int startArgb = profile.getColor();
+		int endArgb = profile.getColorEnd();
 		// Colour over life: interpolate start -> end across the fade steps. Only
 		// when the author opts in and the colours differ; otherwise the original
 		// constant-colour bake stands.

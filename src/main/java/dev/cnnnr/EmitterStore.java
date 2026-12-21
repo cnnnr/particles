@@ -36,10 +36,14 @@ class EmitterStore
 {
 	private static final String CONFIG_KEY = "pieceProfiles";
 	private static final String FOLDERS_KEY = "pieceFolders";
+	private static final String COLOR_OVERRIDES_KEY = "colorOverrides";
 	private static final Type MAP_TYPE = new TypeToken<Map<String, EmitterProfile>>()
 	{
 	}.getType();
 	private static final Type FOLDERS_TYPE = new TypeToken<Map<String, ProfileFolder>>()
+	{
+	}.getType();
+	private static final Type OVERRIDES_TYPE = new TypeToken<Map<String, Integer>>()
 	{
 	}.getType();
 
@@ -52,11 +56,19 @@ class EmitterStore
 	{
 		final Map<String, EmitterProfile> profiles;
 		final Map<String, ProfileFolder> folders;
+		final Map<String, Integer> colorOverrides;
 
 		Snapshot(Map<String, EmitterProfile> profiles, Map<String, ProfileFolder> folders)
 		{
+			this(profiles, folders, Map.of());
+		}
+
+		Snapshot(Map<String, EmitterProfile> profiles, Map<String, ProfileFolder> folders,
+			Map<String, Integer> colorOverrides)
+		{
 			this.profiles = profiles;
 			this.folders = folders;
+			this.colorOverrides = colorOverrides;
 		}
 	}
 
@@ -71,6 +83,12 @@ class EmitterStore
 	private final boolean developerMode;
 	private final Map<String, EmitterProfile> profiles = new LinkedHashMap<>();
 	private final Map<String, ProfileFolder> folders = new LinkedHashMap<>();
+	/**
+	 * User colour overrides by profile key (ARGB; the preset's alpha is
+	 * kept when applied). Like enable toggles, shipped users own these
+	 * while all content comes from the bundle.
+	 */
+	private final Map<String, Integer> colorOverrides = new LinkedHashMap<>();
 	private int revision;
 
 	/**
@@ -90,11 +108,14 @@ class EmitterStore
 	{
 		profiles.clear();
 		folders.clear();
+		colorOverrides.clear();
 		Snapshot merged = mergeAll(
 			configManager.getConfiguration(ParticlesConfig.GROUP, CONFIG_KEY),
-			configManager.getConfiguration(ParticlesConfig.GROUP, FOLDERS_KEY));
+			configManager.getConfiguration(ParticlesConfig.GROUP, FOLDERS_KEY),
+			configManager.getConfiguration(ParticlesConfig.GROUP, COLOR_OVERRIDES_KEY));
 		profiles.putAll(merged.profiles);
 		folders.putAll(merged.folders);
+		colorOverrides.putAll(merged.colorOverrides);
 	}
 
 	/**
@@ -124,6 +145,12 @@ class EmitterStore
 	 * invariant. Package-private for testing.
 	 */
 	Snapshot mergeAll(@Nullable String savedProfilesJson, @Nullable String savedFoldersJson)
+	{
+		return mergeAll(savedProfilesJson, savedFoldersJson, null);
+	}
+
+	Snapshot mergeAll(@Nullable String savedProfilesJson, @Nullable String savedFoldersJson,
+		@Nullable String savedOverridesJson)
 	{
 		Map<String, EmitterProfile> saved = parse(savedProfilesJson);
 		Map<String, EmitterProfile> bundled = parse(loadBundledPresets());
@@ -227,7 +254,63 @@ class EmitterStore
 
 		Map<String, ProfileFolder> folderResult = mergeFolders(savedFoldersJson);
 		reconcileFolders(result, folderResult);
-		return new Snapshot(result, folderResult);
+
+		// User colour overrides sit on top of the bundle content, like
+		// toggles do. Developer mode edits colours directly, so overrides
+		// are ignored there. Unknown keys are dropped.
+		Map<String, Integer> overrideResult = new LinkedHashMap<>();
+		if (!developerMode)
+		{
+			Map<String, Integer> savedOverrides = parseOverrides(savedOverridesJson);
+			if (savedOverrides != null)
+			{
+				savedOverrides.forEach((key, argb) ->
+				{
+					EmitterProfile profile = result.get(key);
+					if (profile != null && argb != null)
+					{
+						applyColorOverride(profile, argb);
+						overrideResult.put(key, argb);
+					}
+				});
+			}
+		}
+		return new Snapshot(result, folderResult, overrideResult);
+	}
+
+	/**
+	 * Apply a user colour override to a profile: the start colour becomes
+	 * the override RGB at the preset's own alpha, and a colour-over-life
+	 * end colour is rotated by the same hue delta so the fade's designed
+	 * relationship (fire cooling, magic settling) survives the recolour.
+	 */
+	static void applyColorOverride(EmitterProfile profile, int argb)
+	{
+		if (profile.isColorFade() && profile.getColorEnd() != profile.getColor())
+		{
+			int delta = ColorShift.hueDegrees(argb) - ColorShift.hueDegrees(profile.getColor());
+			profile.setColorEnd(ColorShift.shiftHue(profile.getColorEnd(), delta));
+		}
+		int alpha = (profile.getColor() >>> 24) & 0xFF;
+		profile.setColor((alpha << 24) | (argb & 0x00FFFFFF));
+	}
+
+	@Nullable
+	private Map<String, Integer> parseOverrides(@Nullable String json)
+	{
+		if (json == null || json.isEmpty())
+		{
+			return null;
+		}
+		try
+		{
+			return gson.fromJson(json, OVERRIDES_TYPE);
+		}
+		catch (Exception e)
+		{
+			log.warn("Failed to parse colour overrides", e);
+			return null;
+		}
 	}
 
 	/**
@@ -382,10 +465,67 @@ class EmitterStore
 	{
 		configManager.setConfiguration(ParticlesConfig.GROUP, CONFIG_KEY, gson.toJson(profiles, MAP_TYPE));
 		configManager.setConfiguration(ParticlesConfig.GROUP, FOLDERS_KEY, gson.toJson(folders, FOLDERS_TYPE));
+		configManager.setConfiguration(ParticlesConfig.GROUP, COLOR_OVERRIDES_KEY, gson.toJson(colorOverrides, OVERRIDES_TYPE));
 		revision++;
 		if (changeListener != null)
 		{
 			changeListener.run();
+		}
+	}
+
+	/**
+	 * Set a user colour override on one or more profiles (a folder's
+	 * members, or a single loose profile). The preset's alpha and
+	 * colour-over-life relationship are preserved; see
+	 * {@link #applyColorOverride}.
+	 */
+	synchronized void setColorOverrides(Collection<String> profileKeys, int argb)
+	{
+		boolean changed = false;
+		for (String key : profileKeys)
+		{
+			EmitterProfile profile = profiles.get(key);
+			if (profile != null)
+			{
+				applyColorOverride(profile, argb);
+				if (!Integer.valueOf(argb).equals(colorOverrides.get(key)))
+				{
+					colorOverrides.put(key, argb);
+					changed = true;
+				}
+			}
+		}
+		if (changed)
+		{
+			save();
+		}
+	}
+
+	/**
+	 * Clear colour overrides, restoring the bundle's preset colours.
+	 * Profiles the bundle no longer ships keep their current colour.
+	 */
+	synchronized void clearColorOverrides(Collection<String> profileKeys)
+	{
+		boolean changed = false;
+		Map<String, EmitterProfile> bundled = parse(loadBundledPresets());
+		for (String key : profileKeys)
+		{
+			if (colorOverrides.remove(key) != null)
+			{
+				changed = true;
+			}
+			EmitterProfile profile = profiles.get(key);
+			EmitterProfile preset = bundled == null ? null : bundled.get(key);
+			if (profile != null && preset != null)
+			{
+				profile.setColor(preset.getColor());
+				profile.setColorEnd(preset.getColorEnd());
+			}
+		}
+		if (changed)
+		{
+			save();
 		}
 	}
 
@@ -763,7 +903,7 @@ class EmitterStore
 		profiles.forEach((k, v) -> p.put(k, v.copy()));
 		Map<String, ProfileFolder> f = new LinkedHashMap<>();
 		folders.forEach((k, v) -> f.put(k, v.copy()));
-		return new Snapshot(p, f);
+		return new Snapshot(p, f, new LinkedHashMap<>(colorOverrides));
 	}
 
 	/**

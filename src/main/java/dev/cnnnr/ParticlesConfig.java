@@ -140,16 +140,4 @@ public interface ParticlesConfig extends Config
 	{
 		return 4096;
 	}
-
-	@Range(min = -180, max = 180)
-	@ConfigItem(
-		position = 7,
-		keyName = "hueShift",
-		name = "Colour shift",
-		description = "Rotates every particle's colour around the colour wheel in degrees (0 = original colours). Saturation, brightness, and opacity are preserved, so effects keep their designed look in a different colour"
-	)
-	default int hueShift()
-	{
-		return 0;
-	}
 }

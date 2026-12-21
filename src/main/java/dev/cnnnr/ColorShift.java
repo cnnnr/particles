@@ -3,15 +3,27 @@ package dev.cnnnr;
 import java.awt.Color;
 
 /**
- * Rotates a colour's hue around the colour wheel, preserving its
- * saturation, brightness, and alpha. Used by the global colour shift
- * setting so every preset keeps its designed look - the same kind of
- * effect, just in a different colour.
+ * Hue rotation helpers: rotating a colour's hue preserves its saturation,
+ * brightness, and alpha. Used when a user colour override lands on a
+ * colour-over-life effect, so the fade's end colour follows the start
+ * colour's new hue and the designed relationship survives the recolour.
  */
 final class ColorShift
 {
 	private ColorShift()
 	{
+	}
+
+	/**
+	 * @param argb colour as ARGB
+	 * @return the hue in degrees, 0-359 (0 for greys, which have no hue)
+	 */
+	static int hueDegrees(int argb)
+	{
+		int r = (argb >>> 16) & 0xFF;
+		int g = (argb >>> 8) & 0xFF;
+		int b = argb & 0xFF;
+		return Math.round(Color.RGBtoHSB(r, g, b, null)[0] * 360f) % 360;
 	}
 
 	/**
